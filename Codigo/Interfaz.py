@@ -11,6 +11,7 @@ Jesus Guerrero Zamora
 import pygame
 import sys
 from Carga_y_guardado import *
+from sandbox_motor import Mundo
 
 #INICIALIZACIÓN DE PYGAME =======================================================================================================
 pygame.init()
@@ -66,6 +67,10 @@ def pasar_ventana():
     
     global sprites
     global fondo_color, Ventana_principal, run, rect_inicio
+    global pausado, contador_frames
+    pausado=False
+    contador_frames=0
+    boton_pausa.texto="PAUSA"
     fondo_color=NEGRO
     rect_inicio=None
     Ventana_principal=pygame.display.set_mode((1280,720))
@@ -83,9 +88,11 @@ def pasar_ventana():
                 run=False
             if evento.type==pygame.KEYDOWN and evento.key==pygame.K_ESCAPE:
                 en_ventana=False
+            if evento.type==pygame.KEYDOWN and evento.key==pygame.K_SPACE:
+                alternar_pausa()
 
         Ventana_principal.fill((30,30,60))
-        dibujar_texto("ESC para volver ",fuente_botones,BLANCO,0,0)
+        dibujar_texto("ESC para volver  |  ESPACIO: pausar / reanudar",fuente_botones,BLANCO,0,0)
 
         boton_borrar.dibujar_boton(eventos)
         boton_arena.dibujar_boton(eventos)
@@ -101,9 +108,11 @@ def pasar_ventana():
         boton_pincel2.dibujar_boton(eventos)
         boton_pincel3.dibujar_boton(eventos)
         boton_guardar.dibujar_boton(eventos)
+        boton_pausa.dibujar_boton(eventos)
         
         aplicar_pincel()
         seleccionar_rectangulo(eventos)
+        avanzar_simulacion()
         sprites.update()
         sprites.draw(Ventana_principal)
         pygame.display.flip()
@@ -132,21 +141,21 @@ def crear_matrices(filas, columnas):
 # Descripción: Inicializa la matriz del sandbox y crea los sprites que representan sus celdas.
 # Entradas: Ninguna; utiliza la variable global dimensiones y el grupo global sprites.
 # Salidas: Ninguna.
-# Efectos: Actualiza matriz_guardada y tamaño_cuadricula, y agrega objetos cuadriculas al grupo de sprites.
+# Efectos: Crea el mundo (mundo) si no existe o si su N no coincide con las dimensiones; actualiza tamaño_cuadricula, y agrega objetos cuadriculas al grupo de sprites.
 def matriz_juego():
-    global sprites, matriz_guardada,tamaño_cuadricula
+    global sprites, mundo, tamaño_cuadricula
     global centrar_x,centrar_y
     
-    if not matriz_guardada:
-        matriz_guardada = crear_matrices(int(dimensiones), int(dimensiones))
+    n = int(dimensiones)
+    if mundo is None or mundo.n != n:      # no hay mundo, o el N escrito es distinto al del mundo actual
+        mundo = Mundo(n)
 
-    tamaño_cuadricula = min(1280 // int(dimensiones), 720 // int(dimensiones))
-    centrar_x= (1280 - tamaño_cuadricula * int(dimensiones)) // 2
-    centrar_y= (720 - tamaño_cuadricula * int(dimensiones)) // 2
+    tamaño_cuadricula = min(1280 // n, 720 // n)
+    centrar_x= (1280 - tamaño_cuadricula * n) // 2
+    centrar_y= (720 - tamaño_cuadricula * n) // 2
 
-    for i in range(len(matriz_guardada)):
-        for j in range(len(matriz_guardada[i])):
-            valor = matriz_guardada[i][j]
+    for i in range(n):
+        for j in range(n):
             pos = (centrar_x + j * tamaño_cuadricula, centrar_y + i * tamaño_cuadricula)
             cuadriculas(pos, sprites, i, j, tamaño_cuadricula)
 
@@ -185,14 +194,31 @@ def dibujar_texto(texto, fuente, color, x, y):
 #Descripción: Reinicia todos los valores de la matriz a 0
 #Entradas:Ninguna
 #Salidas: Ninguna
-#Efectos: todos los valores de la matruz, pasan a ser 0 por lo que se limpia la matriz
+#Efectos: todos los valores de la matruz, pasan a ser 0 por lo que se limpia la matriz (el motor tambien borra fuego, animales y ticks)
 def limpiar_matriz():
-    matriz= matriz_guardada
-    filas= len(matriz)
-    columnas= len(matriz[0])
-    for i in range(filas):
-        for j in range(columnas):
-            matriz[i][j]=0
+    mundo.limpiar()
+
+# Descripción: Pausa o reanuda la simulación del motor (se puede seguir pintando en pausa).
+# Entradas: Ninguna.
+# Salidas: Ninguna.
+# Efectos: Invierte la variable global pausado y cambia el texto de boton_pausa.
+def alternar_pausa():
+    global pausado
+    pausado = not pausado
+    boton_pausa.texto = "REANUDAR" if pausado else "PAUSA"
+
+# Descripción: Avanza el motor de simulación un tick cada frames_por_paso frames (si no está en pausa).
+# Entradas: Ninguna.
+# Salidas: Ninguna.
+# Efectos: Llama a mundo.paso(), que modifica la matriz del mundo y sus datos auxiliares.
+def avanzar_simulacion():
+    global contador_frames
+    if pausado:
+        return
+    contador_frames += 1
+    if contador_frames >= frames_por_paso:
+        contador_frames = 0
+        mundo.paso()
 
 # Descripción: Establece el pincel que se utilizará al pintar en la matriz.
 # Entradas: pincel (objeto de la clase Pincel).
@@ -213,7 +239,7 @@ def aplicar_pincel():
     x, y = pygame.mouse.get_pos()
     filas= (x - centrar_x) // tamaño_cuadricula
     columnas= (y - centrar_y) // tamaño_cuadricula
-    valores= len(matriz_guardada)#n
+    valores= mundo.n#n
 
     if 0 <= columnas < valores and 0 <= filas< valores:
         pincel_actual.aplicar(columnas, filas, elemento)
@@ -221,10 +247,10 @@ def aplicar_pincel():
 # Descripción: Rellena un rectángulo de celdas con el elemento actual usando el click derecho (presionar, arrastrar y soltar).
 # Entradas: eventos (lista de eventos de Pygame).
 # Salidas: Ninguna.
-# Efectos: Modifica rect_inicio y los valores de matriz_guardada dentro del rectángulo.
+# Efectos: Modifica rect_inicio y las casillas del mundo dentro del rectángulo.
 def seleccionar_rectangulo(eventos):
     global rect_inicio
-    n = len(matriz_guardada)
+    n = mundo.n
 
     for evento in eventos:
         if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 3:
@@ -239,23 +265,29 @@ def seleccionar_rectangulo(eventos):
 
             for f in range(max(0, fila_inicial), min(n - 1, fila_final) + 1):
                 for c in range(max(0, columna_inicial), min(n - 1, columna_final) + 1):
-                    matriz_guardada[f][c] = elemento
+                    mundo.colocar(c, f, elemento)   # colocar(x=columna, y=fila, codigo)
             rect_inicio = None
 
 #Descripción:Establece a  una matriz como la matriz cargada
 #entradas:la matriz utilizada
 #salidas:no tiene
-#efectos:la matriz guardada para a ser la variable matriz_guardada y las dimenciones las mismas            
+#efectos:el mundo pasa a ser el cargado (mundo.importar) y las dimensiones las mismas; si el archivo es invalido muestra un error
 def cargar_matriz_interfaz():
-    global matriz_guardada, dimensiones
+    global mundo, dimensiones, texto_error
 
-    matriz = cargar_matriz()
-
-    if matriz is None:#esto corta la funcion si no se cargo una matriz
+    try:
+        datos = cargar_matriz()
+        if datos is None:#esto corta la funcion si no se cargo una matriz
+            return
+        nuevo = Mundo(20)
+        nuevo.importar(datos)       # valida el archivo; si es invalido lanza ValueError sin tocar nada
+    except ValueError as e:
+        texto_error = "ARCHIVO INVALIDO: " + str(e)[:45]
         return
 
-    matriz_guardada = matriz
-    dimensiones = str(len(matriz))
+    mundo = nuevo
+    texto_error = ""
+    dimensiones = str(mundo.n)
     caja_x.texto = dimensiones
     
 #CLASES==========================================================================================================================
@@ -384,34 +416,39 @@ class cuadriculas(pygame.sprite.Sprite):
         self.rect=self.image.get_frect(topleft=pos)
         self.fila=fila
         self.columna=columna
+        self.valor_actual=0     # codigo de la textura que se esta mostrando (0 = aire)
 
 
     # Descripción: Selecciona la textura que corresponde al valor almacenado en la matriz para esta celda.
-    # Entradas: Ninguna; consulta matriz_guardada mediante los índices de la celda.
+    # Entradas: Ninguna; consulta mundo.m mediante los índices de la celda.
     # Salidas: Ninguna.
     # Efectos: Cambia self.image por una copia de la textura correspondiente.
     def actualizar_color(self):
-        if matriz_guardada[self.fila][self.columna] == 1:
+        valor = mundo.m[self.fila][self.columna]
+        if valor == self.valor_actual:      # sin cambios: no se vuelve a copiar la textura
+            return
+        self.valor_actual = valor
+        if valor == 1:
             self.image=self.textura_arena.copy()
-        elif matriz_guardada[self.fila][self.columna]==2:
+        elif valor == 2:
             self.image=self.textura_agua.copy()
-        elif matriz_guardada[self.fila][self.columna]==3:
+        elif valor == 3:
             self.image=self.textua_piedra.copy()
-        elif matriz_guardada[self.fila][self.columna]==4:
+        elif valor == 4:
             self.image=self.textua_tierra.copy()
-        elif matriz_guardada[self.fila][self.columna]==5:
+        elif valor == 5:
             self.image=self.textura_fuego.copy()
-        elif matriz_guardada[self.fila][self.columna]==6:
+        elif valor == 6:
             self.image=self.textura_semillas.copy()
-        elif matriz_guardada[self.fila][self.columna]==7:
+        elif valor == 7:
             self.image=self.textura_pasto.copy()
-        elif matriz_guardada[self.fila][self.columna]==8:
+        elif valor == 8:
             self.image=self.textura_planta1.copy()
-        elif matriz_guardada[self.fila][self.columna]==9:
+        elif valor == 9:
             self.image=self.textura_planta2.copy()
-        elif matriz_guardada[self.fila][self.columna]==10:
+        elif valor == 10:
             self.image=self.textura_planta3.copy()
-        elif matriz_guardada[self.fila][self.columna]==11:
+        elif valor == 11:
             self.image=self.textura_animal.copy()
         else:
             self.image=self.textura.copy()
@@ -440,16 +477,16 @@ class Pincel:
     # Descripción: Escribe un elemento en todas las celdas que cubre el pincel.
     # Entradas: fila y columna (celda central), valor (elemento a escribir).
     # Salidas: Ninguna.
-    # Efectos: Modifica varios valores de matriz_guardada, ignorando los que se salgan de la matriz.
+    # Efectos: Modifica varias casillas del mundo (mediante mundo.colocar), ignorando las que se salgan de la matriz.
     def aplicar(self, fila, columna, valor):
-        n = len(matriz_guardada)
+        n = mundo.n
         for i in range(len(self.desplazamientos)):
             desplazamiento_fila = self.desplazamientos[i][0]
             desplazamiento_columnas = self.desplazamientos[i][1]
             filas = fila + desplazamiento_fila
             columnas = columna + desplazamiento_columnas
             if 0 <= filas < n and 0 <= columnas < n:
-                matriz_guardada[filas][columnas] = valor
+                mundo.colocar(columnas, filas, valor)   # colocar(x=columna, y=fila, codigo)
     
 #OBJETOS========================================================================================
 
@@ -466,7 +503,8 @@ boton_animal= Boton("ANIMALES",0, 450,True,lambda:elemento_seleccionado(11))
 boton_borrar=Boton("BORRAR",0,500,True,lambda:elemento_seleccionado(0))
 boton_reiniciar= Boton("REINICIAR",0,600,True,lambda:limpiar_matriz())
 boton_cargar= Boton("CARGAR",380,380,True,cargar_matriz_interfaz)
-boton_guardar= Boton("Guardar",1130,400,True,lambda:guardar_matriz(matriz_guardada))
+boton_guardar= Boton("Guardar",1130,400,True,lambda:guardar_matriz(mundo))
+boton_pausa= Boton("PAUSA",1130,300,True,alternar_pausa)
 
 boton_pincel1 = Boton("PINCEL 1", 1130, 100, True, lambda: seleccionar_pincel(pincel_1))
 boton_pincel2 = Boton("PINCEL 2", 1130, 150, True, lambda: seleccionar_pincel(pincel_2))

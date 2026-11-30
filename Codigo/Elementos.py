@@ -13,7 +13,9 @@ tamaño_ventana=(800,500)
 fps=60
 timer=pygame.time.Clock()
 elemento=0
-matriz_guardada=[]
+mundo=None              # instancia de sandbox_motor.Mundo (la crea Interfaz.py)
+frames_por_paso=4       # el motor avanza 1 tick cada N frames (60 fps / 4 = 15 ticks por segundo)
+pausado=False           # True = la simulación está detenida (se puede seguir pintando)
 texto_error=""
 
 #Colores===============================================================================================================
